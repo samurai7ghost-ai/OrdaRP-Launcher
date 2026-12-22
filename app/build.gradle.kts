@@ -8,6 +8,12 @@ android {
     namespace = "com.orda.launcher"
     compileSdk = 35
 
+    sourceSets {
+        getByName("main") {
+            java.exclude("**/MainActivity.java")
+        }
+    }
+
     defaultConfig {
         applicationId = "com.orda.launcher"
         minSdk = 23
