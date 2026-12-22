@@ -8,12 +8,6 @@ android {
     namespace = "com.orda.launcher"
     compileSdk = 35
 
-    sourceSets {
-        getByName("main") {
-            java.exclude("**/MainActivity.java")
-        }
-    }
-
     defaultConfig {
         applicationId = "com.orda.launcher"
         minSdk = 23
@@ -34,4 +28,8 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
+}
+
+tasks.withType<JavaCompile>().configureEach {
+    exclude("**/MainActivity.java")
 }
