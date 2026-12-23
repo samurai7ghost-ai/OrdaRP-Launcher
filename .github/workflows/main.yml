@@ -34,6 +34,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: ORDA-RP-APK
+          name: ORDA-RP-Modern
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
