@@ -3,6 +3,12 @@ package com.orda.launcher
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,10 +30,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.core.Animatable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,7 +59,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -85,6 +94,17 @@ private enum class LauncherPage {
     BATTLE_PASS,
     ARTICLE
 }
+
+private data class GameServer(
+    val id: String,
+    val city: String,
+    val number: String
+)
+
+private val gameServers = listOf(
+    GameServer(id = "ASTANA 01", city = "Астана", number = "01"),
+    GameServer(id = "ALMATY 02", city = "Алматы", number = "02")
+)
 
 private data class NewsItem(
     val title: String,
@@ -118,7 +138,16 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun OrdaLauncher() {
     var pageName by rememberSaveable { mutableStateOf(LauncherPage.HOME.name) }
-    var selectedServer by rememberSaveable { mutableStateOf("ASTANA 01") }
+    val context = LocalContext.current
+    val serverPreferences = remember(context) {
+        context.getSharedPreferences("orda_launcher_preferences", android.content.Context.MODE_PRIVATE)
+    }
+    val initialServerId = remember(serverPreferences) {
+        serverPreferences.getString("selected_server_id", gameServers.first().id)
+            ?.takeIf { id -> gameServers.any { it.id == id } }
+            ?: gameServers.first().id
+    }
+    var selectedServerId by rememberSaveable { mutableStateOf(initialServerId) }
     var selectedArticle by rememberSaveable { mutableStateOf(0) }
     var notificationsEnabled by rememberSaveable { mutableStateOf(true) }
     var showNotifications by rememberSaveable { mutableStateOf(false) }
@@ -127,7 +156,7 @@ private fun OrdaLauncher() {
     var demoPlayerLogin by rememberSaveable { mutableStateOf("") }
 
     val page = LauncherPage.valueOf(pageName)
-    val serverConnected = false
+    val selectedServer = gameServers.firstOrNull { it.id == selectedServerId } ?: gameServers.first()
 
     MaterialTheme(
         colorScheme = androidx.compose.material3.darkColorScheme(
@@ -157,7 +186,6 @@ private fun OrdaLauncher() {
                     when (page) {
                         LauncherPage.HOME -> HomeScreen(
                             selectedServer = selectedServer,
-                            serverConnected = serverConnected,
                             onPlay = { showServerMessage = true },
                             onChangeServer = { pageName = LauncherPage.SERVERS.name },
                             onEvent = { pageName = LauncherPage.EVENT.name },
@@ -170,11 +198,11 @@ private fun OrdaLauncher() {
 
                         LauncherPage.SERVERS -> ServerScreen(
                             selectedServer = selectedServer,
-                            serverConnected = serverConnected,
-                            onSelectServer = {
-                                selectedServer = "ASTANA 01"
-                                pageName = LauncherPage.HOME.name
-                            }
+                            onSelectServer = { server ->
+                                selectedServerId = server.id
+                                serverPreferences.edit().putString("selected_server_id", server.id).apply()
+                            },
+                            onPlay = { showServerMessage = true }
                         )
 
                         LauncherPage.NEWS -> NewsScreen(
@@ -245,12 +273,8 @@ private fun OrdaLauncher() {
 
         if (showServerMessage) {
             OrdaDialog(
-                title = if (serverConnected) "СЕРВЕР ДОСТУПЕН" else "СКОРО ОТКРЫТИЕ",
-                message = if (serverConnected) {
-                    "Подключение к $selectedServer будет доступно после запуска игрового клиента."
-                } else {
-                    "Игровой сервер пока не подключён. Мы сообщим, когда ORDA RP будет готов к запуску."
-                },
+                title = "СКОРО ОТКРЫТИЕ",
+                message = "${selectedServer.id}: Сервер скоро откроется.",
                 onDismiss = { showServerMessage = false }
             )
         }
@@ -318,8 +342,7 @@ private fun HeaderAction(
 
 @Composable
 private fun HomeScreen(
-    selectedServer: String,
-    serverConnected: Boolean,
+    selectedServer: GameServer,
     onPlay: () -> Unit,
     onChangeServer: () -> Unit,
     onEvent: () -> Unit,
@@ -338,7 +361,6 @@ private fun HomeScreen(
             Spacer(Modifier.height(15.dp))
             ServerSummary(
                 selectedServer = selectedServer,
-                serverConnected = serverConnected,
                 onChangeServer = onChangeServer
             )
             Spacer(Modifier.height(12.dp))
@@ -442,8 +464,7 @@ private fun HeroBanner() {
 
 @Composable
 private fun ServerSummary(
-    selectedServer: String,
-    serverConnected: Boolean,
+    selectedServer: GameServer,
     onChangeServer: () -> Unit
 ) {
     val shape = RoundedCornerShape(18.dp)
@@ -465,7 +486,7 @@ private fun ServerSummary(
                 .background(Color(0xFF302617)),
             contentAlignment = Alignment.Center
         ) {
-            Text("⌖", color = OrdaBrightGold, fontSize = 24.sp)
+            ServerLocationIcon()
         }
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -476,24 +497,29 @@ private fun ServerSummary(
                 letterSpacing = 1.5.sp
             )
             Text(
-                text = selectedServer,
+                text = selectedServer.id,
                 color = Color.White,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            Text(
+                text = "${selectedServer.city} · сервер ${selectedServer.number}",
+                color = OrdaMuted,
+                fontSize = 9.sp
+            )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
                         .size(6.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(if (serverConnected) OrdaGreen else OrdaGold)
+                        .background(OrdaGold)
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = if (serverConnected) "ДОСТУПЕН" else "СКОРО ОТКРЫТИЕ",
-                    color = if (serverConnected) OrdaGreen else OrdaGold,
+                    text = "СКОРО ОТКРЫТИЕ",
+                    color = OrdaGold,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.7.sp,
@@ -673,60 +699,170 @@ private fun NewsCard(news: NewsItem, onClick: () -> Unit) {
 
 @Composable
 private fun ServerScreen(
-    selectedServer: String,
-    serverConnected: Boolean,
-    onSelectServer: () -> Unit
+    selectedServer: GameServer,
+    onSelectServer: (GameServer) -> Unit,
+    onPlay: () -> Unit
 ) {
     PageContainer {
         PageTitle("СЕРВЕРЫ", "Выбери мир, в котором начнётся твоя история.")
         Spacer(Modifier.height(18.dp))
-        ServerSummary(
-            selectedServer = selectedServer,
-            serverConnected = serverConnected,
-            onChangeServer = onSelectServer
-        )
-        Spacer(Modifier.height(12.dp))
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(17.dp),
-            colors = CardDefaults.cardColors(containerColor = OrdaPanel)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, OrdaLine, RoundedCornerShape(17.dp))
-                    .padding(17.dp)
-            ) {
-                Text("ДОСТУПНЫЙ СЕРВЕР", color = OrdaGold, fontSize = 9.sp, letterSpacing = 1.4.sp)
-                Spacer(Modifier.height(7.dp))
-                Text("ASTANA 01", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(5.dp))
-                Text("Казахстан · Скоро открытие", color = OrdaMuted, fontSize = 12.sp)
-                Spacer(Modifier.height(14.dp))
-                Button(
-                    onClick = onSelectServer,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (selectedServer == "ASTANA 01") OrdaPanelLight else OrdaGold
-                    )
-                ) {
-                    Text(
-                        if (selectedServer == "ASTANA 01") "ВЫБРАН" else "ВЫБРАТЬ СЕРВЕР",
-                        color = if (selectedServer == "ASTANA 01") OrdaBrightGold else OrdaBackground,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
-                        letterSpacing = 1.sp
-                    )
-                }
-            }
+        gameServers.forEach { server ->
+            ServerCard(
+                server = server,
+                selected = server.id == selectedServer.id,
+                onClick = { onSelectServer(server) }
+            )
+            Spacer(Modifier.height(11.dp))
         }
-        Spacer(Modifier.height(12.dp))
         Text(
-            text = "Онлайн игроков появится только после подключения реального сервера.",
+            text = "Оба сервера скоро откроются. Выбор сохраняется на этом устройстве.",
             color = OrdaMuted,
             fontSize = 11.sp,
             lineHeight = 17.sp
+        )
+        Spacer(Modifier.height(16.dp))
+        PlayButton(onClick = onPlay)
+    }
+}
+
+@Composable
+private fun ServerCard(
+    server: GameServer,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) OrdaBrightGold else OrdaLine,
+        animationSpec = tween(220),
+        label = "server-border"
+    )
+    val surfaceColor by animateColorAsState(
+        targetValue = if (selected) Color(0xFF272116) else OrdaPanel,
+        animationSpec = tween(220),
+        label = "server-surface"
+    )
+    val borderWidth by animateDpAsState(
+        targetValue = if (selected) 1.5.dp else 1.dp,
+        animationSpec = tween(220),
+        label = "server-border-width"
+    )
+    val elevation by animateDpAsState(
+        targetValue = if (selected) 8.dp else 1.dp,
+        animationSpec = tween(220),
+        label = "server-elevation"
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.01f else 1f,
+        animationSpec = tween(220),
+        label = "server-scale"
+    )
+
+    Card(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(borderWidth, borderColor),
+        colors = CardDefaults.cardColors(containerColor = surfaceColor),
+        elevation = CardDefaults.cardElevation(defaultElevation = elevation)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 17.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .background(Color(0xFF302617), RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                ServerLocationIcon()
+            }
+            Spacer(Modifier.width(13.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    server.id,
+                    color = if (selected) OrdaBrightGold else Color.White,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.3.sp
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    "${server.city} · сервер ${server.number}",
+                    color = OrdaMuted,
+                    fontSize = 11.sp
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(6.dp)
+                            .background(OrdaGold, RoundedCornerShape(50))
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "СКОРО ОТКРЫТИЕ",
+                        color = OrdaGold,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.6.sp
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                if (selected) "✓" else "›",
+                color = if (selected) OrdaBrightGold else OrdaMuted,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+private fun ServerLocationIcon() {
+    Canvas(Modifier.size(24.dp)) {
+        val centerX = size.width / 2f
+        val centerY = size.height * 0.32f
+        val strokeWidth = 1.8.dp.toPx()
+        val pin = Path().apply {
+            moveTo(centerX, size.height * 0.94f)
+            cubicTo(
+                size.width * 0.37f, size.height * 0.69f,
+                size.width * 0.12f, size.height * 0.49f,
+                size.width * 0.12f, centerY
+            )
+            cubicTo(
+                size.width * 0.12f, size.height * 0.12f,
+                size.width * 0.29f, size.height * 0.04f,
+                centerX, size.height * 0.04f
+            )
+            cubicTo(
+                size.width * 0.71f, size.height * 0.04f,
+                size.width * 0.88f, size.height * 0.12f,
+                size.width * 0.88f, centerY
+            )
+            cubicTo(
+                size.width * 0.88f, size.height * 0.49f,
+                size.width * 0.63f, size.height * 0.69f,
+                centerX, size.height * 0.94f
+            )
+            close()
+        }
+        drawPath(path = pin, color = OrdaBrightGold, style = Stroke(width = strokeWidth))
+        drawCircle(
+            color = OrdaBrightGold,
+            radius = size.width * 0.09f,
+            center = Offset(centerX, centerY),
+            style = Stroke(width = strokeWidth)
         )
     }
 }
