@@ -24,6 +24,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -32,18 +35,23 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -51,6 +59,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -112,6 +123,8 @@ private fun OrdaLauncher() {
     var notificationsEnabled by rememberSaveable { mutableStateOf(true) }
     var showNotifications by rememberSaveable { mutableStateOf(false) }
     var showServerMessage by rememberSaveable { mutableStateOf(false) }
+    var demoPlayerName by rememberSaveable { mutableStateOf("") }
+    var demoPlayerLogin by rememberSaveable { mutableStateOf("") }
 
     val page = LauncherPage.valueOf(pageName)
     val serverConnected = false
@@ -171,7 +184,18 @@ private fun OrdaLauncher() {
                             }
                         )
 
-                        LauncherPage.PROFILE -> ProfileScreen()
+                        LauncherPage.PROFILE -> ProfileScreen(
+                            playerName = demoPlayerName,
+                            playerLogin = demoPlayerLogin,
+                            onAuthenticated = { nickname, login ->
+                                demoPlayerName = nickname
+                                demoPlayerLogin = login
+                            },
+                            onSignOut = {
+                                demoPlayerName = ""
+                                demoPlayerLogin = ""
+                            }
+                        )
                         LauncherPage.SETTINGS -> SettingsScreen(
                             notificationsEnabled = notificationsEnabled,
                             onNotificationsChange = { notificationsEnabled = it }
@@ -726,7 +750,271 @@ private fun NewsScreen(onNews: (Int) -> Unit) {
 }
 
 @Composable
-private fun ProfileScreen() {
+private fun ProfileScreen(
+    playerName: String,
+    playerLogin: String,
+    onAuthenticated: (String, String) -> Unit,
+    onSignOut: () -> Unit
+) {
+    if (playerName.isBlank()) {
+        AuthScreen(onAuthenticated = onAuthenticated)
+    } else {
+        PlayerProfileScreen(
+            playerName = playerName,
+            playerLogin = playerLogin,
+            onSignOut = onSignOut
+        )
+    }
+}
+
+@Composable
+private fun AuthScreen(onAuthenticated: (String, String) -> Unit) {
+    var isRegistering by rememberSaveable { mutableStateOf(false) }
+    val transition = androidx.compose.runtime.remember { Animatable(0.94f) }
+
+    LaunchedEffect(isRegistering) {
+        transition.snapTo(0.94f)
+        transition.animateTo(1f, animationSpec = tween(durationMillis = 280))
+    }
+
+    PageContainer {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    alpha = transition.value
+                    scaleX = transition.value
+                    scaleY = transition.value
+                },
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("♛", color = OrdaBrightGold, fontSize = 34.sp, lineHeight = 38.sp)
+            Text(
+                "ORDA RP",
+                color = OrdaBrightGold,
+                fontSize = 25.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 2.sp
+            )
+            Text("АККАУНТ ИГРОКА", color = OrdaMuted, fontSize = 9.sp, letterSpacing = 1.7.sp)
+            Spacer(Modifier.height(20.dp))
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = OrdaPanel)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, OrdaLine, RoundedCornerShape(20.dp))
+                        .padding(18.dp)
+                ) {
+                    Text(
+                        if (isRegistering) "СОЗДАЙ АККАУНТ" else "С ВОЗВРАЩЕНИЕМ",
+                        color = Color.White,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        if (isRegistering) "Заполни данные профиля игрока." else "Войди, чтобы открыть профиль игрока.",
+                        color = OrdaMuted,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp
+                    )
+                    Spacer(Modifier.height(17.dp))
+                    AuthForm(
+                        isRegistering = isRegistering,
+                        onAuthenticated = onAuthenticated,
+                        onModeChange = { isRegistering = !isRegistering }
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "ДЕМО-РЕЖИМ • подойдут любые непустые данные; пароль не отправляется и не хранится.",
+                color = OrdaMuted,
+                fontSize = 9.sp,
+                lineHeight = 14.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun AuthForm(
+    isRegistering: Boolean,
+    onAuthenticated: (String, String) -> Unit,
+    onModeChange: () -> Unit
+) {
+    var nickname by remember { mutableStateOf("") }
+    var login by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var repeatedPassword by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
+    var repeatedPasswordVisible by remember { mutableStateOf(false) }
+    var feedback by remember { mutableStateOf("") }
+    var feedbackIsError by remember { mutableStateOf(false) }
+
+    if (isRegistering) {
+        AuthField("Никнейм", nickname, { nickname = it })
+        Spacer(Modifier.height(10.dp))
+    }
+    AuthField("Логин", login, { login = it })
+    Spacer(Modifier.height(10.dp))
+    AuthField(
+        label = "Пароль",
+        value = password,
+        onValueChange = { password = it },
+        isPassword = true,
+        passwordVisible = passwordVisible,
+        onTogglePassword = { passwordVisible = !passwordVisible }
+    )
+    if (isRegistering) {
+        Spacer(Modifier.height(10.dp))
+        AuthField(
+            label = "Повторите пароль",
+            value = repeatedPassword,
+            onValueChange = { repeatedPassword = it },
+            isPassword = true,
+            passwordVisible = repeatedPasswordVisible,
+            onTogglePassword = { repeatedPasswordVisible = !repeatedPasswordVisible }
+        )
+    }
+
+    if (feedback.isNotEmpty()) {
+        Spacer(Modifier.height(9.dp))
+        Text(
+            feedback,
+            color = if (feedbackIsError) Color(0xFFFF8B83) else OrdaGreen,
+            fontSize = 11.sp,
+            lineHeight = 16.sp
+        )
+    }
+
+    Spacer(Modifier.height(16.dp))
+    Button(
+        onClick = {
+            val fieldsAreFilled = if (isRegistering) {
+                nickname.isNotBlank() && login.isNotBlank() &&
+                    password.isNotBlank() && repeatedPassword.isNotBlank()
+            } else {
+                login.isNotBlank() && password.isNotBlank()
+            }
+            when {
+                !fieldsAreFilled -> {
+                    feedback = "Заполни все поля."
+                    feedbackIsError = true
+                }
+                isRegistering && password != repeatedPassword -> {
+                    feedback = "Пароли не совпадают."
+                    feedbackIsError = true
+                }
+                else -> onAuthenticated(
+                    if (isRegistering) nickname.trim() else login.trim(),
+                    login.trim()
+                )
+            }
+        },
+        modifier = Modifier.fillMaxWidth().height(51.dp),
+        shape = RoundedCornerShape(13.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = OrdaGold)
+    ) {
+        Text(
+            if (isRegistering) "СОЗДАТЬ АККАУНТ" else "ВОЙТИ",
+            color = OrdaBackground,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = 1.sp
+        )
+    }
+
+    Spacer(Modifier.height(9.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            if (isRegistering) "Уже есть аккаунт?" else "Впервые в ORDA RP?",
+            color = OrdaMuted,
+            fontSize = 11.sp
+        )
+        TextButton(
+            onClick = {
+                feedback = ""
+                password = ""
+                repeatedPassword = ""
+                passwordVisible = false
+                repeatedPasswordVisible = false
+                onModeChange()
+            }
+        ) {
+            Text(
+                if (isRegistering) "ВОЙТИ" else "РЕГИСТРАЦИЯ",
+                color = OrdaBrightGold,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+@Composable
+private fun AuthField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    isPassword: Boolean = false,
+    passwordVisible: Boolean = false,
+    onTogglePassword: (() -> Unit)? = null
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text(label, fontSize = 11.sp) },
+        singleLine = true,
+        shape = RoundedCornerShape(13.dp),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = if (isPassword) KeyboardType.Password else KeyboardType.Text
+        ),
+        visualTransformation = if (isPassword && !passwordVisible) {
+            PasswordVisualTransformation()
+        } else {
+            VisualTransformation.None
+        },
+        trailingIcon = if (isPassword && onTogglePassword != null) {
+            {
+                TextButton(onClick = onTogglePassword) {
+                    Text(
+                        if (passwordVisible) "СКРЫТЬ" else "ПОКАЗАТЬ",
+                        color = OrdaGold,
+                        fontSize = 8.sp
+                    )
+                }
+            }
+        } else {
+            null
+        },
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = Color.White,
+            unfocusedTextColor = Color.White,
+            focusedContainerColor = OrdaPanelLight,
+            unfocusedContainerColor = OrdaPanelLight,
+            focusedBorderColor = OrdaGold,
+            unfocusedBorderColor = OrdaLine,
+            focusedLabelColor = OrdaBrightGold,
+            unfocusedLabelColor = OrdaMuted,
+            cursorColor = OrdaGold
+        )
+    )
+}
+
+@Composable
+private fun PlayerProfileScreen(
+    playerName: String,
+    playerLogin: String,
+    onSignOut: () -> Unit
+) {
     PageContainer {
         PageTitle("ПРОФИЛЬ", "Твой аккаунт ORDA RP.")
         Spacer(Modifier.height(18.dp))
@@ -743,14 +1031,25 @@ private fun ProfileScreen() {
             ) {
                 Text("♛", color = OrdaGold, fontSize = 34.sp)
                 Spacer(Modifier.height(8.dp))
-                Text("ГОСТЬ", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(7.dp))
+                Text(playerName, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Text("@$playerLogin", color = OrdaMuted, fontSize = 12.sp)
+                Spacer(Modifier.height(16.dp))
                 Text(
-                    "Вход и регистрация станут доступны после подключения серверной авторизации.",
-                    color = OrdaMuted,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp
+                    "ДЕМО-ПРОФИЛЬ • тестовый вход только в приложении",
+                    color = OrdaGold,
+                    fontSize = 9.sp,
+                    lineHeight = 14.sp
                 )
+                Spacer(Modifier.height(16.dp))
+                Button(
+                    onClick = onSignOut,
+                    modifier = Modifier.fillMaxWidth().height(47.dp),
+                    shape = RoundedCornerShape(13.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = OrdaPanelLight)
+                ) {
+                    Text("ВЫЙТИ ИЗ ПРОФИЛЯ", color = OrdaBrightGold, fontSize = 11.sp)
+                }
             }
         }
     }
